@@ -188,7 +188,7 @@ function trim(pixelLength, p1, p2) {
         return { point: p2, length: pixelLength - distance};
     }
 }
-function drawPoint(point) {
+function drawPoint(point, timing, pointTiming, timingInfo) {
     const circleRadius = 26.5;
     if (point[0] === "L") {
         // linear drawing
@@ -208,7 +208,8 @@ function drawPoint(point) {
         // hit dot
         ctx.beginPath();
         ctx.moveTo(point[1][0], point[1][1]);
-        ctx.lineTo(point[1][0], point[1][1]);
+        ctx.lineTo(point[1][0] + 0.001, point[1][1]);
+        console.log("here");
 
     } 
     ctx.lineCap = "round";
@@ -220,6 +221,15 @@ function drawPoint(point) {
     ctx.lineWidth = circleRadius * 2 - 8;
     ctx.strokeStyle = "rgba(30, 30, 35, 0.85)";
     ctx.stroke();
+
+    if (currentRelativeTime < timing) { // approach circle
+        const totalTimePassed = currentRelativeTime - (timing - timingInfo[0])
+        const progress = totalTimePassed / timingInfo[0]; // 0 when strat 1 when you should hit
+        const alpha = Math.min(1, totalTimePassed / timingInfo[1]);
+
+        const radius = circleRadius * (4-3 * progress);
+        ctx.save()
+    }
 }
 function getApproachTiming(ar) {
     let preempt;
@@ -287,11 +297,12 @@ async function playMap(map) {
     });
     console.log(toDraw);
     console.log("done with that");
-    const startTime = Date.now();
+    const startTime = Date.now() - 30000;
     console.log(difficulty[3].split(":"));
     const arData = getApproachTiming(Number(difficulty[3].split(":")[1].trim()));
     console.log(arData);
     function drawObjects() {
+        console.log('next frame', Date.now() + 30000 - startTime);
         const dpr = window.devicePixelRatio || 1;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -307,7 +318,7 @@ async function playMap(map) {
             const timing = Number(object[2]['timing']);
             //console.log(object[2], timing);
             if (timing + arData[1] > currentRelativeTime && timing-arData[0] < currentRelativeTime) {
-                drawPoint(object);
+                drawPoint(object, currentRelativeTime, timing, arData);
             }
         });
         requestAnimationFrame(drawObjects);
