@@ -1,0 +1,22 @@
+#html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #111;
+}
+canvas {
+    display: block;
+}
+#screen {
+    border: 2px solid black;
+}
+#outerScreen {
+    position: fixed;
+    background-color: gray;
+    left: 50vw;
+    top: 50vh;
+    transform: translate(-50%, -50%);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
