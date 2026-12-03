@@ -62,6 +62,8 @@ function calcPointDraw(pointDataBad) {
         let sliderType = pointData[5][0];
         let sliderData = pointData[5].split('|').slice(1);
         let pixelLength = Number(pointData[7]);
+        pointInfo['length'] = pixelLength;
+        // calc duration
         if (sliderType === "L") { // horiztonal slider
             // iterate through all the points and draw slider line throughout them
             console.log("bangout", sliderData, pointInfo);
@@ -70,7 +72,13 @@ function calcPointDraw(pointDataBad) {
                 //console.log(Number(cp.split(':')[1]));
                 points.push([Number(cp.split(":")[0]), Number(cp.split(":")[1])]);
             });
-            return ['L', points, pointInfo];
+            // make the distance points
+            let distPoints = [0];
+            for (let i=1;i<points.length;i++) {
+                distPoints.push(Math.sqrt((points[i][0]-points[i-1][0])**2 + (points[i][1]-points[i-1][1])**2));
+            }
+            console.log("point data dist", points, distPoints);
+            return ['L', points, pointInfo, distPoints];
         } else if (sliderType == "P") { // cirlce
             // you get 3 points, and a pixle length, calculate
             console.log("cicle");
@@ -161,7 +169,11 @@ function calcPointDraw(pointDataBad) {
                 }
             };
             // gives us a list of points to iterate through
-            return ['L', points, pointInfo];
+            let distPoints = [0];
+            for (let i=1;i<points.length;i++) {
+                distPoints.push(Math.sqrt((points[i][0]-points[i-1][0])**2 + (points[i][1]-points[i-1][1])**2));
+            }
+            return ['L', points, pointInfo, distPoints];
         }
     } else if (pointInfo['type'] === 'hit') {
         // hit circle lit just return a point
@@ -188,8 +200,9 @@ function trim(pixelLength, p1, p2) {
         return { point: p2, length: pixelLength - distance};
     }
 }
-function drawPoint(point, timing, pointTiming, timingInfo) {
+function drawPoint(point, timing, pointTiming, timingInfo, sliderData) {
     const circleRadius = 26.5;
+    let circlePoint;
     if (point[0] === "L") {
         // linear drawing
         const drawPoints = point[1];
@@ -199,18 +212,19 @@ function drawPoint(point, timing, pointTiming, timingInfo) {
         drawPoints.forEach(point => {
             ctx.lineTo(point[0], point[1]);
         });
+        circlePoint = [drawPoints[0][0], drawPoints[0][1]];
     } else if (point[0] === "C"){
         // circle
         const arcData = point[1];
         ctx.beginPath();
         ctx.arc(arcData[0], arcData[1], arcData[2], arcData[3], arcData[4], arcData[5]);
+        circlePoint = point[2]['location'];
     } else if (point[0] === "H") {
         // hit dot
         ctx.beginPath();
         ctx.moveTo(point[1][0], point[1][1]);
         ctx.lineTo(point[1][0] + 0.001, point[1][1]);
-        console.log("here");
-
+        circlePoint = [point[1][0], point[1][1]];
     } 
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -222,13 +236,86 @@ function drawPoint(point, timing, pointTiming, timingInfo) {
     ctx.strokeStyle = "rgba(30, 30, 35, 0.85)";
     ctx.stroke();
 
-    if (currentRelativeTime < timing) { // approach circle
-        const totalTimePassed = currentRelativeTime - (timing - timingInfo[0])
+    if (timing < pointTiming) { // approach circle
+        console.log('should draw :3');
+        const totalTimePassed = timing - (pointTiming - timingInfo[0])
         const progress = totalTimePassed / timingInfo[0]; // 0 when strat 1 when you should hit
         const alpha = Math.min(1, totalTimePassed / timingInfo[1]);
 
         const radius = circleRadius * (4-3 * progress);
-        ctx.save()
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.arc(circlePoint[0], circlePoint[1], radius, 0, Math.PI * 2);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+        ctx.restore();
+    } 
+    // slider ball
+    if (point[0] === "C" || point[0] === "L") {
+        // get the ball point
+        const totalTimePassed = Math.max(0, timing - pointTiming);
+        // calculate duration
+        // sliderdata is bpm sliderMult svMult
+        const duration = (point[2]['length'] / (sliderData[1] * 100 * sliderData[2])) * sliderData[0];
+        const progress = Math.min(1, totalTimePassed / duration);
+
+        let ballX;
+        let ballY;
+        if (point[0] === "C") {
+            const arcData = point[1];
+            const radius = point[1][2];
+            const startAngle = point[1][3];
+            const pixelLength = point[2]['length'];
+
+            let changeAngle = pixelLength / radius;
+            console.log('arcdata :3', arcData, progress, duration, totalTimePassed, pointTiming, timing);
+            if (arcData[5]) { // if anticlockwise
+                changeAngle = -changeAngle;
+                // make sure the angle is neg
+            }
+            const currentAngle = startAngle + (changeAngle * (progress));
+            // cx/cy is center
+            ballX = arcData[0]+Math.cos(currentAngle) * radius;
+            ballY = arcData[1]+Math.sin(currentAngle) * radius;
+        } else {
+            const targetDistance = Math.max(Math.min(point[2]['length'], point[2]['length'] * progress), 0);
+
+            // binary search because not built in 3:
+            let [lo, hi] = [0, point[3].length - 1];
+            console.log(point[3]);
+            while (lo < hi - 1) {
+                let midPoint = (lo+hi) >> 1;
+                if (point[3][midPoint] <= targetDistance) {
+                    lo = midPoint;
+                } else {
+                    hi = midPoint;
+                }
+            }
+            console.log('hi lo', hi, lo) // how because I need to calc 
+            const finalSegLength = point[3][hi] - point[3][lo];
+            const remainingLength = targetDistance - point[3][lo];
+            console.log(finalSegLength, remainingLength);
+            let slopeMult = 0;
+            if (finalSegLength > 0) {
+                slopeMult = remainingLength / finalSegLength;
+            }
+            const relX = (point[1][hi][0] - point[1][lo][0]) * slopeMult;
+            const relY = (point[1][hi][1] - point[1][lo][1]) * slopeMult;
+
+            console.log(slopeMult, relX, relY);
+            ballX = point[1][lo][0] + relX;
+            ballY = point[1][lo][1] + relY;
+        }
+        // yay now we have the balls coordinates ^w^
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ballX, ballY, circleRadius, 0, Math.PI * 2);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#000000";
+        ctx.stroke();
+        ctx.restore();
     }
 }
 function getApproachTiming(ar) {
@@ -245,7 +332,7 @@ function getApproachTiming(ar) {
         preempt = 1200;
         fadeIn = 800;
     }
-
+    console.log('ar here: ', preempt, fadeIn);
     return [preempt, fadeIn];
 }
 async function playMap(map) {
@@ -278,11 +365,17 @@ async function playMap(map) {
     const general = parsedData[0];
     const editor = parsedData[1];
     const metaData = parsedData[2];
-    const difficulty = parsedData[3]; 
+    console.log("???", parsedData[3]);
+    const difficulty = parsedData[3].map(line => Number(line.split(":")[1]))
     const events = parsedData[4];
-    const timingPoints = parsedData[5];
+    const timingPoints = parsedData[5].map(line => line.split(','));
     const colors = parsedData[6];
     const mapPoints = parsedData[7];
+
+    // parsing some of the data:
+    let BPM = Number(timingPoints[0][2]); // NEED FIX LATER FOR SONGS WITH BPM AS NOT FIRST POINT IN LIST
+    let sliderMult = difficulty[4];
+    let svMulti = 1;
 
     console.log(mapPoints);
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -298,10 +391,10 @@ async function playMap(map) {
     console.log(toDraw);
     console.log("done with that");
     const startTime = Date.now() - 30000;
-    console.log(difficulty[3].split(":"));
-    const arData = getApproachTiming(Number(difficulty[3].split(":")[1].trim()));
+    console.log(difficulty);
+    const arData = getApproachTiming(Number(difficulty[3]));
     console.log(arData);
-    function drawObjects() {
+    function mapLoop() {
         console.log('next frame', Date.now() + 30000 - startTime);
         const dpr = window.devicePixelRatio || 1;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -312,18 +405,32 @@ async function playMap(map) {
             offsetX * dpr, offsetY * dpr
         );
         currentRelativeTime = Date.now() - startTime;
+        // update settings:
+        if (timingPoints.length > 0 && Number(timingPoints[0][0]) <= currentRelativeTime) {
+            // update data
+            const point = timingPoints[0];
+            if (Number(point[6]) === 1) {
+                // uninherited = 1, bpm change and stuff
+                BPM = 60000/point[1];
+                svMulti = 1;
+            } else {
+                // uninherited = 2, change the other stuff
+                svMulti = -100/point[1];
+            }
+            timingPoints.shift();
+        }
         toDraw.forEach(object => {
             // check if it should be drewn
             //console.log('object:', object);
             const timing = Number(object[2]['timing']);
             //console.log(object[2], timing);
             if (timing + arData[1] > currentRelativeTime && timing-arData[0] < currentRelativeTime) {
-                drawPoint(object, currentRelativeTime, timing, arData);
+                drawPoint(object, currentRelativeTime, timing, arData, [BPM, sliderMult, svMulti]);
             }
         });
-        requestAnimationFrame(drawObjects);
+        requestAnimationFrame(mapLoop);
     }
-    drawObjects();
+    mapLoop();
     // animation loop
     
     // cap frame rate (wait for next available frame)
